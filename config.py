@@ -9,4 +9,3 @@ LYRICS_HEIGHT = 200
 LYRICS_POSITION = "bottom"
 TEMP_DIR = "temp"
 OUTPUT_DIR = "output"
-FFMPEG_PATH = "C:/Users/zhuyin/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.1.2-full_build/bin/ffmpeg.exe"

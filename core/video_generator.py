@@ -5,7 +5,8 @@ import config
 from PIL import Image, ImageDraw, ImageFont
 
 
-FFMPEG_PATH = os.environ.get('FFMPEG_PATH', getattr(config, 'FFMPEG_PATH', 'ffmpeg'))
+def get_ffmpeg_path():
+    return os.environ.get('FFMPEG_PATH', 'ffmpeg')
 
 
 def get_font_path():
@@ -43,7 +44,7 @@ def get_system_fonts():
 
 def check_ffmpeg():
     try:
-        result = subprocess.run([FFMPEG_PATH, "-version"], capture_output=True, text=True)
+        result = subprocess.run([get_ffmpeg_path(), "-version"], capture_output=True, text=True)
         return result.returncode == 0
     except Exception:
         return False
@@ -81,7 +82,66 @@ def create_gradient_background(width, height):
     return frame
 
 
-def render_lyric_frame(text, bg_image, font_path=None):
+def draw_text_normal(draw, text, x, y, font, font_color, shadow_color, shadow_offset):
+    draw.text((x + shadow_offset, y + shadow_offset), text, font=font, fill=shadow_color)
+    draw.text((x, y), text, font=font, fill=font_color)
+
+
+def draw_text_gradient(draw, text, x, y, font):
+    gradient_colors = [(255, 100, 150), (200, 100, 255), (100, 150, 255)]
+    text_bbox = draw.textbbox((0, 0), text, font=font)
+    text_height = text_bbox[3] - text_bbox[1]
+    
+    for i, color in enumerate(gradient_colors):
+        offset_y = int(i * text_height / len(gradient_colors))
+        alpha = int(255 * (1 - i / len(gradient_colors)))
+        draw.text((x, y + offset_y), text, font=font, fill=(color[0], color[1], color[2], alpha))
+    
+    draw.text((x, y), text, font=font, fill=(255, 255, 255))
+
+
+def draw_text_stroke(draw, text, x, y, font):
+    stroke_color = (0, 0, 0)
+    fill_color = (255, 255, 255)
+    stroke_width = 3
+    
+    for dx in [-stroke_width, 0, stroke_width]:
+        for dy in [-stroke_width, 0, stroke_width]:
+            if dx != 0 or dy != 0:
+                draw.text((x + dx, y + dy), text, font=font, fill=stroke_color)
+    
+    draw.text((x, y), text, font=font, fill=fill_color)
+
+
+def draw_text_glow(draw, text, x, y, font):
+    glow_color = (255, 100, 200)
+    fill_color = (255, 255, 255)
+    
+    for radius in [15, 10, 5]:
+        for dx in range(-radius, radius + 1):
+            for dy in range(-radius, radius + 1):
+                if dx * dx + dy * dy <= radius * radius:
+                    alpha = int(255 * (1 - (dx * dx + dy * dy) / (radius * radius)))
+                    draw.text((x + dx, y + dy), text, font=font, fill=(glow_color[0], glow_color[1], glow_color[2], alpha // 3))
+    
+    draw.text((x, y), text, font=font, fill=fill_color)
+
+
+def draw_text_double(draw, text, x, y, font):
+    stroke_color = (50, 50, 150)
+    shadow_color = (0, 0, 0)
+    fill_color = (255, 255, 255)
+    
+    for dx in [-2, 0, 2]:
+        for dy in [-2, 0, 2]:
+            if dx != 0 or dy != 0:
+                draw.text((x + dx, y + dy), text, font=font, fill=stroke_color)
+    
+    draw.text((x + 3, y + 3), text, font=font, fill=shadow_color)
+    draw.text((x, y), text, font=font, fill=fill_color)
+
+
+def render_lyric_frame(text, bg_image, font_path=None, style="normal"):
     width, height = config.VIDEO_WIDTH, config.VIDEO_HEIGHT
     
     if bg_image:
@@ -128,26 +188,37 @@ def render_lyric_frame(text, bg_image, font_path=None):
     else:
         y = config.LYRICS_HEIGHT - text_height // 2
     
-    draw.text((x + config.SHADOW_OFFSET, y + config.SHADOW_OFFSET), text, font=font, fill=config.SHADOW_COLOR)
-    draw.text((x, y), text, font=font, fill=config.FONT_COLOR)
+    if style == "gradient":
+        draw_text_gradient(draw, text, x, y, font)
+    elif style == "stroke":
+        draw_text_stroke(draw, text, x, y, font)
+    elif style == "glow":
+        draw_text_glow(draw, text, x, y, font)
+    elif style == "double":
+        draw_text_double(draw, text, x, y, font)
+    else:
+        draw_text_normal(draw, text, x, y, font, config.FONT_COLOR, config.SHADOW_COLOR, config.SHADOW_OFFSET)
     
     return frame
 
 
-def generate_video(mp3_path, lrc_lines, bg_image, output_path, font_path=None):
-    if not os.path.exists(config.TEMP_DIR):
-        os.makedirs(config.TEMP_DIR)
-    
-    if not os.path.exists(config.OUTPUT_DIR):
-        os.makedirs(config.OUTPUT_DIR)
-    
-    temp_frames_dir = os.path.join(config.TEMP_DIR, "frames")
-    if os.path.exists(temp_frames_dir):
-        shutil.rmtree(temp_frames_dir)
-    os.makedirs(temp_frames_dir)
+def generate_video(mp3_path, lrc_lines, bg_image, output_path, font_path=None, style="normal"):
+    temp_frames_dir = None
     
     try:
-        ffprobe_path = FFMPEG_PATH.replace('ffmpeg', 'ffprobe') if 'ffmpeg' in FFMPEG_PATH else 'ffprobe'
+        if not os.path.exists(config.TEMP_DIR):
+            os.makedirs(config.TEMP_DIR)
+        
+        if not os.path.exists(config.OUTPUT_DIR):
+            os.makedirs(config.OUTPUT_DIR)
+        
+        temp_frames_dir = os.path.join(config.TEMP_DIR, "frames")
+        if os.path.exists(temp_frames_dir):
+            shutil.rmtree(temp_frames_dir)
+        os.makedirs(temp_frames_dir)
+        
+        ffmpeg_path = get_ffmpeg_path()
+        ffprobe_path = ffmpeg_path.replace('ffmpeg', 'ffprobe') if 'ffmpeg' in ffmpeg_path else 'ffprobe'
         result = subprocess.run(
             [ffprobe_path, "-v", "quiet", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", mp3_path],
             capture_output=True, text=True
@@ -168,55 +239,68 @@ def generate_video(mp3_path, lrc_lines, bg_image, output_path, font_path=None):
                     audio_duration = 300
             else:
                 audio_duration = 300
+        
+        total_frames = int(audio_duration * config.FPS)
+        
+        if font_path is None:
+            font_path = get_font_path()
+        
+        current_lyric_index = 0
+        for frame_num in range(total_frames):
+            current_time = frame_num / config.FPS
+            
+            while (current_lyric_index + 1 < len(lrc_lines) and
+                   current_time >= lrc_lines[current_lyric_index + 1]['time']):
+                current_lyric_index += 1
+            
+            if current_lyric_index < len(lrc_lines) and current_time >= lrc_lines[current_lyric_index]['time']:
+                text = lrc_lines[current_lyric_index]['text']
+            else:
+                text = ""
+            
+            frame = render_lyric_frame(text, bg_image, font_path, style)
+            
+            frame_path = os.path.join(temp_frames_dir, f"frame_{frame_num:06d}.png")
+            frame.save(frame_path)
+        
+        temp_video_path = os.path.join(config.TEMP_DIR, "temp_video.mp4")
+        
+        ffmpeg_cmd = [
+            ffmpeg_path,
+            "-framerate", str(config.FPS),
+            "-i", os.path.join(temp_frames_dir, "frame_%06d.png"),
+            "-i", mp3_path,
+            "-c:v", "libx264",
+            "-preset", "medium",
+            "-crf", "23",
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-shortest",
+            "-y",
+            temp_video_path
+        ]
+        
+        result = subprocess.run(ffmpeg_cmd, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise RuntimeError(f"ffmpeg command failed: {result.stderr}")
+        
+        if os.path.exists(output_path):
+            os.remove(output_path)
+        shutil.move(temp_video_path, output_path)
+        
+        return output_path
+    
     except Exception as e:
-        audio_duration = 300
+        if temp_frames_dir and os.path.exists(temp_frames_dir):
+            try:
+                shutil.rmtree(temp_frames_dir)
+            except:
+                pass
+        raise
     
-    total_frames = int(audio_duration * config.FPS)
-    
-    if font_path is None:
-        font_path = get_font_path()
-    
-    current_lyric_index = 0
-    for frame_num in range(total_frames):
-        current_time = frame_num / config.FPS
-        
-        while (current_lyric_index + 1 < len(lrc_lines) and
-               current_time >= lrc_lines[current_lyric_index + 1]['time']):
-            current_lyric_index += 1
-        
-        if current_lyric_index < len(lrc_lines) and current_time >= lrc_lines[current_lyric_index]['time']:
-            text = lrc_lines[current_lyric_index]['text']
-        else:
-            text = ""
-        
-        frame = render_lyric_frame(text, bg_image, font_path)
-        
-        frame_path = os.path.join(temp_frames_dir, f"frame_{frame_num:06d}.png")
-        frame.save(frame_path)
-    
-    temp_video_path = os.path.join(config.TEMP_DIR, "temp_video.mp4")
-    
-    ffmpeg_cmd = [
-        FFMPEG_PATH,
-        "-framerate", str(config.FPS),
-        "-i", os.path.join(temp_frames_dir, "frame_%06d.png"),
-        "-i", mp3_path,
-        "-c:v", "libx264",
-        "-preset", "medium",
-        "-crf", "23",
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-shortest",
-        "-y",
-        temp_video_path
-    ]
-    
-    subprocess.run(ffmpeg_cmd, check=True)
-    
-    if os.path.exists(output_path):
-        os.remove(output_path)
-    shutil.move(temp_video_path, output_path)
-    
-    shutil.rmtree(temp_frames_dir)
-    
-    return output_path
+    finally:
+        if temp_frames_dir and os.path.exists(temp_frames_dir):
+            try:
+                shutil.rmtree(temp_frames_dir)
+            except:
+                pass
