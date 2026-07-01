@@ -1,0 +1,12 @@
+VIDEO_WIDTH = 1080
+VIDEO_HEIGHT = 1920
+FPS = 30
+FONT_SIZE = 48
+FONT_COLOR = (255, 255, 255)
+SHADOW_COLOR = (0, 0, 0)
+SHADOW_OFFSET = 3
+LYRICS_HEIGHT = 200
+LYRICS_POSITION = "bottom"
+TEMP_DIR = "temp"
+OUTPUT_DIR = "output"
+FFMPEG_PATH = "C:/Users/zhuyin/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.1.2-full_build/bin/ffmpeg.exe"
